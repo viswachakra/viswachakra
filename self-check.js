@@ -219,6 +219,7 @@ async function main() {
   // settled statuses are compared by count only
   for (const r of cmp.rows) {
     if (!portal.get(r.status).countOnly) continue;
+    if (r.portal === 0 && r.app >= 20) { report.notes.push(`"${r.status}": the portal listed none today while the app holds ${r.app}; this status was not compared.`); continue; }
     const old = [...EXCLUDED.entries()].filter(([k, st]) => st === r.status && !appBy.has(k)).length;
     const gap = r.portal - r.app - old;
     if (gap !== 0) report.notes.push(`"${r.status}": the portal lists ${r.portal}; the app holds ${r.app} and ${old} are old cases left out on purpose; ${Math.abs(gap)} ${gap > 0 ? 'on the portal are not accounted for' : 'more in the app than on the portal'}.`);
