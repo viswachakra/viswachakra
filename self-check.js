@@ -120,6 +120,17 @@ async function main() {
   log(`===== self-check started ${started.toLocaleString('en-IN')} | heal: ${HEAL} =====`);
   const report = { at: started.toISOString(), ok: false, statuses: [], tiles: [], healed: [], remaining: [], notes: [] };
 
+  // If the hourly sync is mid-run, let it finish first: two logins end each other's
+  // session, and comparing against the app while it is being updated reads stale rows.
+  const HOURLY_LOCK = path.join(__dirname, 'logs', 'hourly.lock');
+  for (let waited = 0; waited < 15; waited++) {
+    let busy = false;
+    try { busy = (Date.now() - fs.statSync(HOURLY_LOCK).mtimeMs) < 40 * 60 * 1000; } catch (e) { busy = false; }
+    if (!busy) break;
+    if (waited === 0) log('hourly sync is running - waiting for it to finish');
+    await new Promise((r) => setTimeout(r, 60 * 1000));
+  }
+
   const app = await fetchAppCases();
   const appBy = new Map(app.map((c) => [bare(c.case_no), c]));
   log(`app holds ${app.length} cases`);
@@ -162,6 +173,14 @@ async function main() {
     for (const [text, p] of portal) {
       const mine = appNow.filter((c) => c.claim_status === text);
       const row = { status: text, tile: tileOf(text), portal: p.total, app: mine.length, missing: [], extra: [], dateDiff: [] };
+      // A status the app holds dozens of cases in, for which the portal suddenly lists none,
+      // is a search that came back empty (session lost, portal hiccup), not 142 vanished
+      // cases (28 Dec 2026). Say so and do not count them as differences.
+      if (!p.countOnly && p.total === 0 && mine.length >= 20) {
+        row.unverified = true;
+        if (!report.notes.some((x) => x.startsWith(`"${text}": the portal listed none`))) report.notes.push(`"${text}": the portal listed none today while the app holds ${mine.length}; this status was not compared.`);
+        out.push(row); continue;
+      }
       if (!p.countOnly) {
         for (const k of p.rows.keys()) { const c = appByNow.get(k); if (!c && EXCLUDED.has(k)) continue; if (!c || c.claim_status !== text) { row.missing.push(k); bad.add(k); } }
         for (const c of mine) { const k = bare(c.case_no); if (!p.rows.has(k)) { row.extra.push(k); bad.add(k); } }

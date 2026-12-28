@@ -57,6 +57,9 @@ if ((Test-Path $Lock) -and ((Get-Date) - (Get-Item $Lock).LastWriteTime).TotalMi
 }
 
 Write-Log "===== sync started $(Get-Date -Format 'dd-MM-yyyy HH:mm:ss') ====="
+# While this file exists the daily self-check waits (self-check.js): one portal session.
+$HourlyLock = Join-Path $PSScriptRoot 'logs\hourly.lock'
+Set-Content -Path $HourlyLock -Value (Get-Date -Format 'o')
 
 $env:HEADLESS = 'true'
 
@@ -73,4 +76,5 @@ if ($scraped) {
   Write-Log '===== WATCHDOG: scraper did not finish - skipping push this run ====='
 }
 
+Remove-Item -Path $HourlyLock -ErrorAction SilentlyContinue
 Write-Log "===== sync finished $(Get-Date -Format 'dd-MM-yyyy HH:mm:ss') ====="
