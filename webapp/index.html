@@ -1146,7 +1146,9 @@ async function loadDashboard(){
 async function loadStats(){
   // the Cases-tab tiles are filled by renderCases from the filtered rows; this only sets the sync pill
   const {data}=await sb.from('cases').select('last_synced').not('last_synced','is',null).order('last_synced',{ascending:false}).limit(1);
-  $('sync-pill').textContent=data&&data[0]?'Last sync '+new Date(data[0].last_synced).toLocaleString():'–';
+  // the newest case the portal changed; the Alerts header carries the sync time itself
+  $('sync-pill').textContent=data&&data[0]?'Last change '+new Date(data[0].last_synced).toLocaleString():'–';
+  $('sync-pill').title='When the portal last changed a case. The hourly sync time is on the Alerts page.';
 }
 // Cases tab: the single worklist — filter, sort, paginate the shared dataset.
 let casesSort={col:'status_date',dir:'desc'}, casesSetup=false;
@@ -1156,7 +1158,7 @@ let casesSub=''; // a status, or 'stage:<name>', chosen in the flow under the ti
 const STAGES=[
   ['Ended',/Cancel|Reject|Failed Transaction|Terminated|Un Utilized|Claims Closed/i,true],
   ['Preauth approved',/^Preauthorisation (PPD|PTD|PAO|CMA|Hub Doctor|MEDCO) Approved/i],
-  ['Preauth with Trust',/^Preauthorisation|^In Patient Case Registered|^Medical Management/i],
+  ['Preauth with Trust',/^Preauthorisation|^In Patient Case Registered|^Medical Management|^Inprocess/i], // "Inprocess" is the portal's word while a preauth decision is being recorded
   ['Surgery done',/^Surgery Update|^Treatment Schedule/i],
   ['Discharged',/^Discharge Update/i],
   ['Claim filed',/^Claim sent to Claim Executive|^Claim sent to Panel Doctor|^CEX /i],
