@@ -38,3 +38,6 @@ xlsx-cases.json
 repair-progress.json
 _*.json
 _*.txt
+
+# checkpoint of the one-time full sweep (sweep-all.js)
+sweep-progress.json

@@ -593,10 +593,19 @@ async function loadAlerts(){
     scLoad().then(o=>{const v=scVerdict(o.self_check,o.self_check_error),el=$('al-check');el.className='al-check '+v.k;el.textContent=v.k==='none'?'':(v.k==='ok'?'· ✓ ':'· ⚠ ')+v.t;el.title='Open Sync History for the full comparison';});
     const all=alertsAll,now=new Date();
     $('al-date').textContent=now.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'});
+    // Freshness = when the hourly sync last finished successfully, not when a case last changed.
+    // A quiet night moves no case, so the old label read "12 hours old" with a healthy sync
+    // (29 Dec 2026). The newest change is shown beside it as a second figure.
     const newest=all.reduce((m,c)=>c.last_synced&&c.last_synced>m?c.last_synced:m,'');
-    const ageH=newest?(now-new Date(newest))/36e5:null;
-    $('al-fresh').textContent=ageH==null?'':(ageH<1.5?'● Up to date — synced '+Math.max(1,Math.round(ageH*60))+' min ago':'● Data is '+(ageH<48?Math.round(ageH)+' hours':Math.round(ageH/24)+' days')+' old');
-    $('al-fresh').className='al-fresh'+(ageH!=null&&ageH>3?' stale':'');
+    const chgH=newest?(now-new Date(newest))/36e5:null;
+    const agoT=h=>h<1?Math.max(1,Math.round(h*60))+' min ago':h<48?Math.round(h)+' hours ago':Math.round(h/24)+' days ago';
+    let runH=null;
+    try{const {data:sr}=await sb.from('sync_runs').select('started_at,finished_at,status').ilike('status','success%').order('started_at',{ascending:false}).limit(1);
+      if(sr&&sr[0]){const t=new Date(sr[0].finished_at||sr[0].started_at);if(!isNaN(t))runH=(now-t)/36e5;}}catch(e){}
+    const fr=$('al-fresh');
+    if(runH!=null){fr.textContent='● '+(runH<1.5?'Up to date — synced '+agoT(runH):'Last sync '+agoT(runH))+(chgH!=null?' · last change '+agoT(chgH):'');fr.className='al-fresh'+(runH>3?' stale':'');}
+    else{fr.textContent=chgH==null?'':'● No sync run recorded today · last change '+agoT(chgH);fr.className='al-fresh stale';}
+    fr.title='Synced = when the hourly sync last finished. Last change = the newest case the portal changed.';
 
     // notices the portal shows at login (scraper stores them each hour)
     try{
