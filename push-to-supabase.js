@@ -13,6 +13,19 @@ const KEY = process.env.SUPABASE_SERVICE_KEY;
 // ---- precomputed per-case summary (so Summary/Follow-up read light columns, not the whole workflow) ----
 const MON = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11 };
 function parseWfDate(str){const m=String(str||'').match(/(\d{1,2})-([A-Za-z]{3})-(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)?/i);if(!m)return null;let h=+m[4];const ap=(m[6]||'').toUpperCase();if(ap==='PM'&&h<12)h+=12;if(ap==='AM'&&h===12)h=0;return new Date(+m[3],MON[m[2].toLowerCase()],+m[1],h,+m[5]);}
+// The bank's "Paid" row has carried a two-digit year since late Oct 2026, which the
+// portal shows as "0026", and when the day is 12 or less the portal has also swapped
+// day and month (30 Dec 2026: 24 paid claims were missing from the Paid tile for this;
+// "12-Jan-0026" was really 1 Dec 2026). Returns the row's date in the portal's own
+// format with the year made whole and, if the date would otherwise fall before the
+// previous row, the day and month put back.
+const MON_NAMES=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fixBankDate(str,floor){
+  const m=String(str||'').match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})(\s+\d{1,2}:\d{2}\s*(?:AM|PM)?)/i);if(!m)return null;
+  let d=+m[1],mo=MON[m[2].toLowerCase()],y=+m[3];if(mo==null)return null;if(y<100)y+=2000;
+  if(floor&&new Date(y,mo,d)<floor&&d<=12){const sd=mo+1,sm=d-1;if(new Date(y,sm,sd)>=floor){d=sd;mo=sm;}}
+  return String(d).padStart(2,'0')+'-'+MON_NAMES[mo]+'-'+y+m[4];
+}
 function parseAmt(v){const n=parseInt(String(v==null?'':v).replace(/[^0-9]/g,''),10);return isNaN(n)?0:n;}
 // The amount the Trust actually sanctioned, taken from the LAST approval row.
 // Measured against 3 years of history this predicts a short-payment with 100%
@@ -35,7 +48,7 @@ function computeSummary(rows){
   const claimed=initiated?parseAmt(initiated.amount):0;
   const initAt=initiated?parseWfDate(initiated.date_time):null;
   let paid=null,paidDate=null,settlement=null,deduction=null;
-  if(paidRow){paid=parseAmt(paidRow.amount);paidDate=paidRow.date_time||null;const pAt=parseWfDate(paidRow.date_time);if(claimed>0)deduction=Math.max(0,claimed-paid);if(initAt&&pAt){const d=Math.round((pAt-initAt)/864e5);if(d>=0)settlement=d;}}
+  if(paidRow){paid=parseAmt(paidRow.amount);const before=rows[rows.indexOf(paidRow)-1];paidDate=fixBankDate(paidRow.date_time,parseWfDate(before&&before.date_time))||paidRow.date_time||null;const pAt=parseWfDate(paidDate);if(claimed>0)deduction=Math.max(0,claimed-paid);if(initAt&&pAt){const d=Math.round((pAt-initAt)/864e5);if(d>=0)settlement=d;}}
   return {
     claimed_amount:claimed||null, paid_amount:paid, paid_date:paidDate, settlement_days:settlement, deduction, is_paid:!!paidRow,
     approved_amount:computeApproved(rows),
@@ -111,9 +124,14 @@ async function main() {
   let cases, workflow, preauth, notes;
   const PRE_SQL = 'SELECT case_no, row_index, date_time, role_name, remarks, action, amount FROM preauth_workflow';
   const NOTES_SQL = 'SELECT case_no, clinical_id, note_date, ward_type, progress_notes FROM clinical_notes';
-  if (sinceMin) {
-    const cutoff = new Date(Date.now() - sinceMin * 60 * 1000).toISOString();
-    cases = db.prepare('SELECT * FROM cases WHERE last_synced > ?').all(cutoff);
+  // --cases AP1,AP2,...: push just these (a targeted repair; a full push would resurrect the old excluded cases)
+  const onlyCases = arg('cases') ? arg('cases').split(/[\s,;]+/).filter(Boolean).map((s) => s.replace(/^.*\//, '')) : null;
+  if (sinceMin || onlyCases) {
+    const cutoff = new Date(Date.now() - (sinceMin || 0) * 60 * 1000).toISOString();
+    cases = onlyCases
+      ? db.prepare('SELECT * FROM cases').all().filter((c) => onlyCases.includes(String(c.case_no).replace(/^.*\//, '')))
+      : db.prepare('SELECT * FROM cases WHERE last_synced > ?').all(cutoff);
+    if (onlyCases) console.log(`  [pushing ${cases.length} named case(s)]`);
     const caseNos = new Set(cases.map((c) => c.case_no));
     workflow = db.prepare('SELECT case_no, row_index, date_time, role_name, remarks, action, amount FROM claim_workflow').all()
       .filter((w) => caseNos.has(w.case_no));
